@@ -38,7 +38,7 @@ it("rejects unfinished assessments", async () => {
     pay(a.uid, { eventId: crypto.randomUUID(), assessmentId: a.id }),
   ).rejects.toMatchObject({ status: 409 });
 });
-it("ignores no unrecognized authority fields", async () => {
+it("rejects unrecognized authority fields", async () => {
   const a = await ready();
   await expect(
     pay(a.uid, { ...a.event, userId: (await user()).id }),

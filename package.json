@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "next dev --webpack",
-    "build": "prisma generate && next build --webpack",
+    "build": "next build --webpack",
     "start": "next start -H 127.0.0.1",
     "postinstall": "prisma generate",
     "check": "tsc --noEmit",

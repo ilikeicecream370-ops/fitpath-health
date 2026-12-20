@@ -10,6 +10,8 @@ const a = {
   goal: "lose",
 } as const;
 const now = new Date("2026-12-01T23:59:59Z");
+it("rejects a non-existent step", () =>
+  expect(() => edit({}, 6, {})).toThrow());
 describe("reference calculation", () => {
   it("matches the independently tabulated example", () => {
     const r = calculate(a, now);

@@ -28,6 +28,9 @@ it("sets an opaque cookie and no other identifiers", async () => {
 });
 it("requires a session", async () =>
   expect((await call("/assessments")).status).toBe(401));
+it("accepts a zero-byte streamed POST from the production server", async () => {
+  expect((await call("/sessions", undefined, "")).status).toBe(201);
+});
 it("rejects malformed JSON", async () =>
   expect((await call("/sessions", undefined, "{")).status).toBe(400));
 it("rejects excessive bodies", async () =>

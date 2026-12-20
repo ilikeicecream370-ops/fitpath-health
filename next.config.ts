@@ -1,6 +1,8 @@
 import type { NextConfig } from "next";
 const config: NextConfig = {
+  distDir: process.env.TEST_PORT ? ".next-test" : ".next",
   poweredByHeader: false,
+  outputFileTracingRoot: process.cwd(),
   devIndicators: false,
   experimental: { cpus: 2 },
   async headers() {

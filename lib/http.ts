@@ -7,7 +7,12 @@ import { pay, report } from "./access";
 import { validate } from "./health";
 
 async function body(req: NextRequest) {
-  if (req.method === "GET" || !req.body) return {};
+  if (
+    req.method === "GET" ||
+    !req.body ||
+    req.headers.get("content-length") === "0"
+  )
+    return {};
   if (req.headers.get("content-type")?.split(";")[0] !== "application/json")
     throw new Problem(415, "CONTENT_TYPE", "请使用 JSON");
   const reader = req.body.getReader();
@@ -24,6 +29,7 @@ async function body(req: NextRequest) {
     }
     text += decoder.decode(value, { stream: true });
   }
+  if (!size) return {};
   try {
     return JSON.parse(text + decoder.decode()) as unknown;
   } catch {
