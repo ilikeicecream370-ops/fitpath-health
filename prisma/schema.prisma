@@ -1,0 +1,109 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id           String         @id @default(uuid()) @db.Uuid
+  createdAt    DateTime       @default(now()) @db.Timestamptz
+  sessions     Session[]
+  assessments  Assessment[]
+  subscription Subscription?
+  events       PaymentEvent[]
+
+  @@map("users")
+}
+
+model Session {
+  digest    String    @id @db.Char(64)
+  userId    String    @db.Uuid
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime  @db.Timestamptz
+  revokedAt DateTime? @db.Timestamptz
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("sessions")
+}
+
+enum Goal {
+  lose
+  maintain
+}
+
+enum Sex {
+  female
+  male
+}
+
+enum Status {
+  draft
+  submitted
+}
+
+model Assessment {
+  id         String   @id @default(uuid()) @db.Uuid
+  userId     String   @db.Uuid
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt  DateTime @default(now()) @db.Timestamptz
+  updatedAt  DateTime @updatedAt @db.Timestamptz
+  status     Status   @default(draft)
+  version    Int      @default(0)
+  goal       Goal?
+  sex        Sex?
+  age        Int?
+  height     Decimal? @db.Decimal(4, 1)
+  weight     Decimal? @db.Decimal(4, 1)
+  target     Decimal? @db.Decimal(4, 1)
+  days       Int?
+  lastKey    String?  @db.Uuid
+  lastDigest String?  @db.Char(64)
+  report     Report?
+
+  @@index([userId, createdAt(sort: Desc)])
+  @@map("assessments")
+}
+
+model Report {
+  id           String     @id @default(uuid()) @db.Uuid
+  assessmentId String     @unique @db.Uuid
+  assessment   Assessment @relation(fields: [assessmentId], references: [id], onDelete: Cascade)
+  bmi          Decimal    @db.Decimal(5, 1)
+  calories     Int
+  targetDate   DateTime   @db.Date
+  curve        Json
+  algorithm    String
+  createdAt    DateTime   @db.Timestamptz
+
+  @@map("reports")
+}
+
+enum Membership {
+  free
+  active
+}
+
+model Subscription {
+  userId      String     @id @db.Uuid
+  user        User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  status      Membership @default(free) @map("subscription_status")
+  activatedAt DateTime?  @db.Timestamptz
+
+  @@map("subscriptions")
+}
+
+model PaymentEvent {
+  id          String     @id @db.Uuid
+  userId      String     @db.Uuid
+  user        User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  digest      String     @db.Char(64)
+  processedAt DateTime   @default(now()) @db.Timestamptz
+  result      Membership
+
+  @@index([userId])
+  @@map("payment_events")
+}
