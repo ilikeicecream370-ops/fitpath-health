@@ -87,6 +87,53 @@ it.each([
 ])("rejects %s = %s", (k, v) =>
   expect(() => calculate({ ...a, [String(k)]: v }, now)).toThrow(),
 );
+describe("cross-field extremes", () => {
+  const older = { sex: "female", age: 78, days: 0 } as const;
+  const younger = { sex: "male", age: 20, days: 7 } as const;
+  it.each([
+    [older, 100, 30, 30, 30, 449, 0, "2026-12-01"],
+    [older, 100, 30.1, 30, 30.1, 405, 1, "2026-12-08"],
+    [older, 250, 30, 30, 4.8, 1574, 0, "2026-12-01"],
+    [younger, 250, 300, 300, 48, 7371, 0, "2026-12-01"],
+    [younger, 100, 300, 30, 300, 5242, 1080, "2047-08-13"],
+    [younger, 250, 300, 115.7, 48, 6634, 738, "2041-01-22"],
+  ] as const)(
+    "checks %j at %s cm, %s to %s kg",
+    (profile, height, weight, target, bmi, calories, weeks, date) => {
+      const goal = target === weight ? "maintain" : "lose";
+      const r = calculate({ ...profile, height, weight, target, goal }, now);
+      expect(r).toMatchObject({ bmi, calories, targetDate: new Date(date) });
+      expect(r.curve).toHaveLength(Math.max(weeks, 1) + 1);
+      expect(r.curve[0]?.kg).toBe(weight);
+      expect(r.curve.at(-1)?.kg).toBe(target);
+      expect(r.curve[weeks]?.date).toBe(date);
+      for (const [i, point] of r.curve.entries()) {
+        expect(point.week).toBe(i);
+        expect(Date.parse(point.date)).toBe(Date.UTC(2026, 11, 1 + 7 * i));
+        expect(Number.isFinite(point.kg) && point.kg >= target).toBe(true);
+        if (goal === "maintain") expect(point.kg).toBe(weight);
+        else if (i) expect(point.kg).toBeLessThan(r.curve[i - 1]!.kg);
+      }
+    },
+  );
+
+  it.each([
+    ["lose", 300, 115.6],
+    ["lose", 30, 30.1],
+    ["maintain", 300, 30],
+  ])("rejects %s from %s to %s kg at 250 cm", (goal, weight, target) => {
+    expect(() =>
+      calculate({ ...a, height: 250, weight, target, goal }, now),
+    ).toThrow(
+      expect.objectContaining({
+        status: 422,
+        code: "INVALID_TARGET",
+        field: "target",
+      }),
+    );
+  });
+});
+
 it("invalidates a dependent target on weight change", () =>
   expect(nextStep(edit(a, 3, { height: 168, weight: 70 }))).toBe(4));
 it("keeps target on identical updates", () =>

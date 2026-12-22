@@ -1,3 +1,4 @@
+import { record } from "./funnel";
 import { z } from "zod";
 import { db } from "./db";
 import { digest } from "./session";
@@ -34,7 +35,7 @@ export async function report(userId: string, id: string) {
     };
   const details = await db.report.findUniqueOrThrow({
     where: { id: row.report.id },
-    select: { calories: true, targetDate: true, curve: true },
+    select: { algorithm: true, calories: true, targetDate: true, curve: true },
   });
   const curve = validate(
     z.array(z.object({ week: z.int(), kg: z.number(), date: z.string() })),
@@ -43,6 +44,7 @@ export async function report(userId: string, id: string) {
   return {
     ...common,
     access: "active" as const,
+    algorithm: details.algorithm,
     calories: details.calories,
     targetDate: details.targetDate.toISOString().slice(0, 10),
     curve,
@@ -56,7 +58,7 @@ export async function pay(userId: string, data: unknown) {
     data,
   );
   const hash = digest(JSON.stringify([userId, assessmentId]));
-  return db.$transaction(async (tx) => {
+  const { activated, receipt } = await db.$transaction(async (tx) => {
     const row = await tx.assessment.findFirst({
       where: { id: assessmentId, userId },
       select: { status: true },
@@ -67,6 +69,7 @@ export async function pay(userId: string, data: unknown) {
       data: [{ id: eventId, userId, digest: hash, result: "active" }],
       skipDuplicates: true,
     });
+    let activated = false;
     if (!inserted.count) {
       const existing = await tx.paymentEvent.findUniqueOrThrow({
         where: { id: eventId },
@@ -74,18 +77,24 @@ export async function pay(userId: string, data: unknown) {
       if (existing.userId !== userId || existing.digest !== hash)
         conflict("事件编号已使用");
     } else {
-      await tx.subscription.updateMany({
+      const update = await tx.subscription.updateMany({
         where: { userId, status: "free" },
         data: { status: "active", activatedAt: new Date() },
       });
+      activated = update.count === 1;
     }
     const sub = await tx.subscription.findUniqueOrThrow({ where: { userId } });
     if (sub.status !== "active" || !sub.activatedAt)
       throw new Problem(409, "INACTIVE", "订阅未激活");
     return {
-      eventId,
-      status: sub.status,
-      activatedAt: sub.activatedAt.toISOString(),
+      activated,
+      receipt: {
+        eventId,
+        status: sub.status,
+        activatedAt: sub.activatedAt.toISOString(),
+      },
     };
   });
+  if (activated) await record(assessmentId, "paid");
+  return receipt;
 }

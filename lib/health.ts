@@ -1,3 +1,6 @@
+import { lossError, targetLimits } from "./target";
+import { limits, roundedBmi } from "./measurements";
+import { ageHint, ageRange } from "./age";
 import { z } from "zod";
 import { Problem } from "./errors";
 
@@ -10,25 +13,26 @@ const measure = (min: number, max: number) =>
 const fields = {
   goal: z.enum(["lose", "maintain"]),
   sex: z.enum(["female", "male"]),
-  age: z.int().min(20).max(78),
-  height: measure(100, 250),
-  weight: measure(30, 300),
-  target: measure(30, 300),
+  age: z.int().min(ageRange.min).max(ageRange.max),
+  height: measure(limits.height.min, limits.height.max),
+  weight: measure(limits.weight.min, limits.weight.max),
+  target: measure(targetLimits.min, targetLimits.max),
   days: z.int().min(0).max(7),
 };
 const complete = z.strictObject(fields);
 export type Answers = z.infer<typeof complete>;
+export const frequencyInput = complete.pick({ days: true });
 const steps = [
   complete.pick({ goal: true }),
   complete.pick({ sex: true, age: true }),
   complete.pick({ height: true, weight: true }),
   complete.pick({ target: true }),
-  complete.pick({ days: true }),
+  frequencyInput,
 ];
 const hints: Record<keyof Answers, string> = {
   goal: "请选择减重或维持体重",
   sex: "请选择性别",
-  age: "请输入 20 至 78 之间的整数年龄",
+  age: ageHint,
   height: "身高应为 100 至 250 厘米，最多一位小数",
   weight: "体重应为 30 至 300 千克，最多一位小数",
   target: "目标体重应为 30 至 300 千克，最多一位小数",
@@ -64,11 +68,7 @@ function verifyTarget(a: Partial<Answers>) {
   let error = "";
   if (a.goal === "maintain" && a.target !== a.weight)
     error = "维持模式下目标应等于当前体重";
-  if (a.goal === "lose") {
-    if (a.target >= a.weight) error = "减重目标应低于当前体重";
-    else if (a.target * 10000 < 18.5 * a.height * a.height)
-      error = "目标 BMI 低于 18.5，请调整目标";
-  }
+  if (a.goal === "lose") error = lossError(a.height, a.weight, a.target);
   if (error) throw new Problem(422, "INVALID_TARGET", error, "target");
 }
 export function edit(
@@ -80,6 +80,7 @@ export function edit(
   if (!schema) throw new Problem(422, "BAD_STEP", "步骤不存在");
   const updated = { ...previous, ...validate<Partial<Answers>>(schema, input) };
   if (
+    (step === 3 && updated.goal === "maintain") ||
     updated.goal !== previous.goal ||
     updated.weight !== previous.weight ||
     updated.height !== previous.height
@@ -88,6 +89,7 @@ export function edit(
   verifyTarget(updated);
   return updated;
 }
+export const algorithmVersion = "demo-v1";
 const day = 86400000;
 export function calculate(input: unknown, now: Date) {
   const a = validate(complete, input);
@@ -111,11 +113,11 @@ export function calculate(input: unknown, now: Date) {
     date: new Date(midnight + week * 7 * day).toISOString().slice(0, 10),
   }));
   return {
-    bmi: Math.round((a.weight * 100000) / a.height ** 2) / 10,
+    bmi: roundedBmi(a.height, a.weight),
     calories,
     targetDate,
     curve,
     createdAt: now,
-    algorithm: "demo-v1",
+    algorithm: algorithmVersion,
   };
 }

@@ -56,6 +56,7 @@ it("activates once on concurrent duplicate callbacks and preserves report identi
     reportId: preview.reportId,
     createdAt: preview.createdAt,
     access: "active",
+    algorithm: "demo-v1",
     calories: 1970,
   });
   if (after.access !== "active") throw Error("missing details");
@@ -87,4 +88,30 @@ it("rolls the event back if subscription activation fails, then retries", async 
     await db.$executeRaw`ALTER TABLE subscriptions DROP CONSTRAINT test_fail`;
   }
   expect((await pay(a.uid, a.event)).status).toBe("active");
+});
+
+it("reads the stored algorithm only after activation", async () => {
+  const a = await ready();
+  const { reportId } = await report(a.uid, a.id);
+  await db.report.update({
+    where: { id: reportId },
+    data: { algorithm: "unknown-test" },
+  });
+  expect(await report(a.uid, a.id)).not.toHaveProperty("algorithm");
+  await pay(a.uid, a.event);
+  const active = await report(a.uid, a.id);
+  expect(active).toMatchObject({ access: "active", algorithm: "unknown-test" });
+  expect(Object.keys(active).sort()).toEqual([
+    "access",
+    "algorithm",
+    "bmi",
+    "calories",
+    "createdAt",
+    "curve",
+    "goal",
+    "reportId",
+    "target",
+    "targetDate",
+    "weight",
+  ]);
 });

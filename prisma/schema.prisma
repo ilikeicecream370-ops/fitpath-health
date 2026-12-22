@@ -46,23 +46,25 @@ enum Status {
 }
 
 model Assessment {
-  id         String   @id @default(uuid()) @db.Uuid
-  userId     String   @db.Uuid
-  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  createdAt  DateTime @default(now()) @db.Timestamptz
-  updatedAt  DateTime @updatedAt @db.Timestamptz
-  status     Status   @default(draft)
-  version    Int      @default(0)
+  id         String        @id @default(uuid()) @db.Uuid
+  userId     String        @db.Uuid
+  user       User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt  DateTime      @default(now()) @db.Timestamptz
+  updatedAt  DateTime      @updatedAt @db.Timestamptz
+  status     Status        @default(draft)
+  version    Int           @default(0)
   goal       Goal?
   sex        Sex?
   age        Int?
-  height     Decimal? @db.Decimal(4, 1)
-  weight     Decimal? @db.Decimal(4, 1)
-  target     Decimal? @db.Decimal(4, 1)
+  height     Decimal?      @db.Decimal(4, 1)
+  weight     Decimal?      @db.Decimal(4, 1)
+  target     Decimal?      @db.Decimal(4, 1)
   days       Int?
-  lastKey    String?  @db.Uuid
-  lastDigest String?  @db.Char(64)
+  lastKey    String?       @db.Uuid
+  lastDigest String?       @db.Char(64)
   report     Report?
+  journeyId  String?       @unique @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  funnel     FunnelEvent[]
 
   @@index([userId, createdAt(sort: Desc)])
   @@map("assessments")
@@ -106,4 +108,30 @@ model PaymentEvent {
 
   @@index([userId])
   @@map("payment_events")
+}
+
+enum FunnelKind {
+  started
+  step1
+  step2
+  step3
+  step4
+  step5
+  restored
+  submitted
+  preview
+  opened
+  closed
+  paid
+}
+
+model FunnelEvent {
+  journeyId  String     @db.Uuid
+  kind       FunnelKind
+  occurredAt DateTime   @default(now()) @db.Timestamptz
+  assessment Assessment @relation(fields: [journeyId], references: [journeyId], onDelete: Cascade, onUpdate: Restrict)
+
+  @@id([journeyId, kind])
+  @@index([occurredAt])
+  @@map("funnel_events")
 }

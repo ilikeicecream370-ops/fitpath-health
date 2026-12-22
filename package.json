@@ -13,8 +13,10 @@
     "test:unit": "vitest run tests/unit",
     "test:integration": "node scripts/test.mjs integration",
     "test:e2e": "node scripts/test.mjs browser",
+    "test:compat": "node scripts/test.mjs compat",
     "test:coverage": "vitest run tests/unit --coverage",
     "db:deploy": "prisma migrate deploy",
+    "funnel": "node scripts/funnel.mjs",
     "demo": "node scripts/demo.mjs"
   },
   "dependencies": {

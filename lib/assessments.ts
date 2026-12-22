@@ -1,9 +1,18 @@
+import { record, savedSteps } from "./funnel";
 import { Prisma, type Assessment } from "@prisma/client";
 import { z } from "zod";
 import { db } from "./db";
 import { digest } from "./session";
-import { calculate, edit, nextStep, validate, type Answers } from "./health";
-import { missing, conflict } from "./errors";
+import {
+  algorithmVersion,
+  frequencyInput,
+  calculate,
+  edit,
+  nextStep,
+  validate,
+  type Answers,
+} from "./health";
+import { missing, conflict, Problem } from "./errors";
 
 function answers(row: Assessment): Partial<Answers> {
   const { goal, age, sex, height, weight, target, days } = row;
@@ -35,7 +44,7 @@ export async function current(userId: string) {
   return row ? snapshot(row) : null;
 }
 export async function createDraft(userId: string) {
-  return db.$transaction(async (tx) => {
+  const confirmed = await db.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM users WHERE id=${userId}::uuid FOR UPDATE`;
     const found = await tx.assessment.findFirst({
       where: { userId, status: "draft" },
@@ -44,6 +53,8 @@ export async function createDraft(userId: string) {
       found ?? (await tx.assessment.create({ data: { userId } })),
     );
   });
+  await record(confirmed.id, "started");
+  return confirmed;
 }
 // Serialize writes only on the owned row. Re-check status and version after acquiring the lock.
 async function locked(
@@ -79,7 +90,7 @@ export async function save(
       Object.entries(body.answers).sort(([a], [b]) => a.localeCompare(b)),
     ]),
   );
-  return db.$transaction(async (tx) => {
+  const confirmed = await db.$transaction(async (tx) => {
     const row = await locked(tx, userId, id);
     if (row.status !== "draft") conflict("报告已生成，无法修改原测评");
     if (row.lastKey === body.requestId) {
@@ -103,10 +114,12 @@ export async function save(
       }),
     );
   });
+  await record(id, savedSteps[step - 1]!);
+  return confirmed;
 }
 export async function submit(userId: string, id: string, input: unknown) {
   const body = validate(z.strictObject({ version }), input);
-  return db.$transaction(async (tx) => {
+  const confirmed = await db.$transaction(async (tx) => {
     const row = await locked(tx, userId, id);
     if (row.status === "submitted") {
       const report = await tx.report.findUniqueOrThrow({
@@ -127,4 +140,80 @@ export async function submit(userId: string, id: string, input: unknown) {
     });
     return { reportId: report.id, status: "submitted" as const };
   });
+  await record(id, "submitted");
+  return confirmed;
+}
+
+export async function simulate(userId: string, id: string, input: unknown) {
+  const { days } = validate(frequencyInput, input);
+  const row = await db.assessment.findFirst({
+    where: { id, userId },
+    include: {
+      user: { select: { subscription: { select: { status: true } } } },
+      report: { select: { createdAt: true, algorithm: true } },
+    },
+  });
+  if (!row) missing();
+  if (row.status !== "submitted" || !row.report) conflict("请先生成报告");
+  if (row.user.subscription?.status !== "active")
+    throw new Problem(403, "MEMBERSHIP_REQUIRED", "请先解锁完整报告");
+  if (row.report.algorithm !== algorithmVersion)
+    conflict("此报告版本暂不支持模拟");
+  const { calories } = calculate(
+    { ...answers(row), days },
+    row.report.createdAt,
+  );
+  return { days, calories };
+}
+
+export async function history(userId: string, params: URLSearchParams) {
+  const { cursor, limit } = validate(
+    z.strictObject({
+      cursor: z.uuid().optional(),
+      limit: z
+        .string()
+        .regex(/^([1-9]|1[0-9]|20)$/)
+        .default("6")
+        .transform(Number),
+    }),
+    Object.fromEntries(params),
+  );
+  const assessment = { userId, status: "submitted" as const };
+  const anchor = cursor
+    ? await db.report.findFirst({
+        where: { assessment, assessmentId: cursor },
+        select: { createdAt: true },
+      })
+    : null;
+  if (cursor && !anchor) missing();
+  const rows = await db.report.findMany({
+    where: {
+      assessment,
+      ...(anchor && {
+        OR: [
+          { createdAt: { lt: anchor.createdAt } },
+          { createdAt: anchor.createdAt, assessmentId: { lt: cursor } },
+        ],
+      }),
+    },
+    orderBy: [{ createdAt: "desc" }, { assessmentId: "desc" }],
+    take: limit + 1,
+    select: {
+      assessmentId: true,
+      createdAt: true,
+      assessment: { select: { goal: true, days: true } },
+    },
+  });
+  const items = rows
+    .slice(0, limit)
+    .map(({ assessmentId, createdAt, assessment }) => ({
+      id: assessmentId,
+      createdAt: createdAt.toISOString(),
+      goal: assessment.goal,
+      days: assessment.days,
+    }));
+  return {
+    items,
+    nextCursor: rows.length > limit ? items[limit - 1]!.id : null,
+  };
 }

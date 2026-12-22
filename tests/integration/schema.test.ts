@@ -1,11 +1,12 @@
 import { it, expect } from "vitest";
 import { db } from "./helper";
-it("migrates the six domain tables", async () => {
+it("migrates the domain and funnel tables", async () => {
   const rows = await db.$queryRaw<
     { tablename: string }[]
   >`SELECT tablename FROM pg_tables WHERE schemaname='public' AND tablename <> '_prisma_migrations'`;
   expect(rows.map((r) => r.tablename).sort()).toEqual([
     "assessments",
+    "funnel_events",
     "payment_events",
     "reports",
     "sessions",

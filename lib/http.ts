@@ -1,8 +1,16 @@
+import { observe } from "./funnel";
 import { NextRequest } from "next/server";
 import { z } from "zod";
 import { cookieName, cookie, identify, openSession } from "./session";
 import { Problem, missing } from "./errors";
-import { createDraft, current, save, submit } from "./assessments";
+import {
+  createDraft,
+  current,
+  history,
+  save,
+  simulate,
+  submit,
+} from "./assessments";
 import { pay, report } from "./access";
 import { validate } from "./health";
 
@@ -74,6 +82,8 @@ export async function handle(req: NextRequest): Promise<Response> {
       return respond({ ready: true }, secret ? 201 : 200);
     }
     const uid = await identify(token);
+    if (key === "GET /assessments/history")
+      return respond(await history(uid, req.nextUrl.searchParams));
     if (key === "GET /assessments/current") return respond(await current(uid));
     if (key === "POST /assessments") {
       validate(z.strictObject({}), data);
@@ -90,6 +100,10 @@ export async function handle(req: NextRequest): Promise<Response> {
       missing();
     if (req.method === "PUT" && action === "steps" && n && /^[1-5]$/.test(n))
       return respond(await save(uid, id, Number(n), data));
+    if (!n && req.method === "POST" && action === "funnel")
+      return respond(await observe(uid, id, data));
+    if (!n && req.method === "POST" && action === "simulate")
+      return respond(await simulate(uid, id, data));
     if (!n && req.method === "POST" && action === "submit")
       return respond(await submit(uid, id, data));
     if (!n && req.method === "GET" && action === "report")
